@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  --background: #070b14;
+  --surface: #0d1422;
+  --surface-raised: #111c2d;
+  --foreground: #edf4f7;
+  --muted: #91a1b5;
+  --line: rgba(148, 163, 184, 0.16);
+  --accent: #10b981;
+  --accent-soft: rgba(16, 185, 129, 0.12);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(16, 185, 129, 0.11), transparent 42%),
+    var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: rgba(16, 185, 129, 0.28);
+  color: white;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.site-container {
+  width: min(1120px, calc(100% - 40px));
+  margin-inline: auto;
+}
+
+.panel {
+  border: 1px solid var(--line);
+  background: linear-gradient(145deg, rgba(17, 28, 45, 0.92), rgba(10, 17, 29, 0.92));
+  border-radius: 18px;
+}
+
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+
+@media print {
+  @page { margin: 16mm; }
+  body { background: #fff !important; color: #111 !important; }
+  body * { color: #111 !important; box-shadow: none !important; text-shadow: none !important; }
+  nav, footer, form, .print\\:hidden { display: none !important; }
+  #scan-report { margin: 0 !important; padding: 0 !important; }
+  #scan-report article, #scan-report > div, #scan-report li {
+    break-inside: avoid;
+    border-color: #d1d5db !important;
+    background: #fff !important;
+  }
+  #scan-report .print\\:block { display: block !important; }
+  #scan-report .bg-emerald-400 { background: #059669 !important; }
+  a { text-decoration: none !important; }
+}
