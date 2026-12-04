@@ -219,7 +219,9 @@ function inspectTls(host: string, address: string): Promise<TlsObservation> {
       secureSocket.once("secureConnect", () => {
         const cert = secureSocket.getPeerCertificate();
         const cipher = secureSocket.getCipher();
-        const ephemeral = secureSocket.getEphemeralKeyInfo();
+        const ephemeral = secureSocket.getEphemeralKeyInfo() as
+          | { type?: string; name?: string; size?: number }
+          | null;
         const observation: TlsObservation = {
           connected: true,
           protocol: secureSocket.getProtocol(),
@@ -236,15 +238,15 @@ function inspectTls(host: string, address: string): Promise<TlsObservation> {
             : null,
           ephemeralKey: ephemeral
             ? {
-                type: ephemeral.type,
+                type: ephemeral.type ?? "unknown",
                 ...(ephemeral.name ? { name: ephemeral.name } : {}),
                 ...(typeof ephemeral.size === "number" ? { size: ephemeral.size } : {}),
               }
             : null,
           serverCertificate: cert && Object.keys(cert).length
             ? {
-                subject: cert.subject?.CN ?? "Not provided",
-                issuer: cert.issuer?.CN ?? "Not provided",
+                subject: firstString(cert.subject?.CN),
+                issuer: firstString(cert.issuer?.CN),
                 validFrom: cert.valid_from,
                 validTo: cert.valid_to,
                 ...(cert.subjectaltname ? { subjectAltName: cert.subjectaltname.slice(0, 500) } : {}),
@@ -262,6 +264,11 @@ function inspectTls(host: string, address: string): Promise<TlsObservation> {
       });
     });
   });
+}
+
+function firstString(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "Not provided";
+  return value ?? "Not provided";
 }
 
 export async function scanPublicDomain(input: unknown): Promise<ScanResult> {
