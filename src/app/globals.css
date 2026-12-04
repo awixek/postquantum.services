@@ -78,14 +78,13 @@ input {
   @page { margin: 16mm; }
   body { background: #fff !important; color: #111 !important; }
   body * { color: #111 !important; box-shadow: none !important; text-shadow: none !important; }
-  nav, footer, form, .print\\:hidden { display: none !important; }
+  nav, footer, form { display: none !important; }
   #scan-report { margin: 0 !important; padding: 0 !important; }
   #scan-report article, #scan-report > div, #scan-report li {
     break-inside: avoid;
     border-color: #d1d5db !important;
     background: #fff !important;
   }
-  #scan-report .print\\:block { display: block !important; }
   #scan-report .bg-emerald-400 { background: #059669 !important; }
   a { text-decoration: none !important; }
 }
