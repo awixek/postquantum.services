@@ -1,17 +1,23 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
-const analyticsHost = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN ? "https://plausible.io" : "";
+const plausibleHost = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN ? "https://plausible.io" : "";
+const gaOn = Boolean(process.env.NEXT_PUBLIC_GA_ID);
+const gaScript = gaOn ? "https://www.googletagmanager.com" : "";
+const gaConnect = gaOn
+  ? "https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com"
+  : "";
+const gaImg = gaOn ? "https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com" : "";
 
 // Next.js injects inline bootstrap scripts, so 'unsafe-inline' is required
 // until nonce-based CSP is adopted. Everything else is locked down.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${analyticsHost}`.trim(),
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${plausibleHost} ${gaScript}`.replace(/\s+/g, " ").trim(),
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  `img-src 'self' data: blob: ${gaImg}`.trim(),
   "font-src 'self'",
-  `connect-src 'self' ${analyticsHost}`.trim(),
+  `connect-src 'self' ${plausibleHost} ${gaConnect}`.replace(/\s+/g, " ").trim(),
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
