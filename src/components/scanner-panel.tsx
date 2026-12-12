@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { buildCbom } from "@/lib/cbom";
+import type { ProbeObservation } from "@/lib/probe-client";
 import {
   AlertCircle,
   ArrowRight,
@@ -38,6 +40,12 @@ type ScanResponse = {
     status: "hybrid_pqc_confirmed" | "classical_key_exchange_observed" | "not_verified";
     explanation: string;
   };
+  probe: ProbeObservation | null;
+  certificateAnalysis: {
+    leafDaysRemaining: number | null;
+    findings: { id: string; severity: "high" | "medium" | "low" | "info"; title: string; detail: string }[];
+  } | null;
+  recommendations: { id: string; priority: "high" | "medium" | "low"; title: string; detail: string }[];
   readiness: {
     score: number;
     scoreLabel: string;
@@ -173,6 +181,19 @@ export function ScannerPanel() {
     URL.revokeObjectURL(url);
   }
 
+  function downloadCbom() {
+    if (!result) return;
+    const blob = new Blob([JSON.stringify(buildCbom(result), null, 2)], { type: "application/vnd.cyclonedx+json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `cbom-${result.domain}-${result.scannedAt.slice(0, 10)}.cdx.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function printReport() {
     if (result) window.print();
   }
@@ -182,7 +203,13 @@ export function ScannerPanel() {
   const keyValue = result?.tls.ephemeralKey
     ? `${result.tls.ephemeralKey.type}${result.tls.ephemeralKey.name ? ` · ${result.tls.ephemeralKey.name}` : ""}`
     : "Not exposed by probe";
-  const pqcValue = result?.pqc.hybridKeyExchangeConfirmed ? "Hybrid PQC confirmed" : "Not verified";
+  const pqcValue = !result
+    ? "Not verified"
+    : result.pqc.status === "hybrid_pqc_confirmed"
+      ? `Hybrid PQC confirmed${result.probe ? ` · ${result.probe.negotiatedGroup}` : ""}`
+      : result.pqc.status === "classical_key_exchange_observed"
+        ? `Classical only${result.probe ? ` · ${result.probe.negotiatedGroup}` : ""}`
+        : "Not verified";
   const edgeValue = result?.dns.cname.length ? result.dns.cname[0] : "Not identified";
 
   return (
@@ -280,11 +307,14 @@ export function ScannerPanel() {
             <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
               <div>
                 <p className="text-sm font-semibold text-white">Your scan report is ready</p>
-                <p className="mt-1 text-xs text-slate-500">Export the raw evidence as JSON or use your browser's print dialog to save a PDF.</p>
+                <p className="mt-1 text-xs text-slate-500">Export the raw evidence as JSON or use your browser&apos;s print dialog to save a PDF.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={downloadReport} className="rounded-lg border border-emerald-300/30 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-300/10">
                   Download JSON
+                </button>
+                <button type="button" onClick={downloadCbom} className="rounded-lg border border-sky-300/30 px-4 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-300/10">
+                  Download CBOM
                 </button>
                 <button type="button" onClick={printReport} className="rounded-lg border border-white/15 px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/5">
                   Print / Save PDF
@@ -294,7 +324,7 @@ export function ScannerPanel() {
             <div className="hidden print:block">
               <h1 className="text-xl font-bold text-black">PQC Endpoint Observation Report</h1>
               <p className="mt-1 text-sm text-black">Domain: {result.domain} · Scanned: {new Date(result.scannedAt).toLocaleString()}</p>
-              <p className="mt-2 text-xs text-black">Scope: One public hostname, observed from the scanner's network location. This is not an organization-wide audit or compliance certification.</p>
+              <p className="mt-2 text-xs text-black">Scope: One public hostname, observed from the scanner&apos;s network location. This is not an organization-wide audit or compliance certification.</p>
             </div>
             <div className="rounded-xl border border-white/[0.08] bg-[#0b1220]/80 p-5">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -346,6 +376,54 @@ export function ScannerPanel() {
               <h3 className="text-sm font-semibold text-amber-100">Post-quantum status: {result.pqc.status.replaceAll("_", " ")}</h3>
               <p className="mt-2 text-xs leading-6 text-slate-300">{result.pqc.explanation}</p>
             </div>
+            {result.probe && result.probe.chain.length > 0 && (
+              <div className="rounded-xl border border-white/[0.08] bg-[#0b1220]/80 p-5">
+                <h3 className="text-sm font-semibold">Certificate chain</h3>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {result.probe.verification.trusted ? "Chain verified against system roots." : `Chain did not verify${result.probe.verification.error ? `: ${result.probe.verification.error}` : "."}`}
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {result.probe.chain.map((cert, index) => (
+                    <li key={`${cert.subject}-${index}`} className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-5 text-slate-400">
+                      <span className="font-medium text-slate-200">{cert.subject}</span>
+                      <br />
+                      {cert.signatureAlgorithm} · {cert.publicKeyDetail ?? cert.publicKeyAlgorithm} · issued by {cert.issuer}
+                      {cert.quantumVulnerable ? " · classical (quantum-vulnerable)" : ""}
+                    </li>
+                  ))}
+                </ul>
+                {result.certificateAnalysis && result.certificateAnalysis.findings.length > 0 && (
+                  <ul className="mt-3 space-y-2">
+                    {result.certificateAnalysis.leafDaysRemaining !== null && (
+                      <li className="text-[11px] text-slate-500">Leaf certificate expires in {result.certificateAnalysis.leafDaysRemaining} day(s).</li>
+                    )}
+                    {result.certificateAnalysis.findings.map((finding) => (
+                      <li key={finding.id} className="rounded-lg border border-white/[0.07] p-3 text-xs leading-5 text-slate-400">
+                        <span className="mr-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-200">{finding.severity}</span>
+                        <span className="font-medium text-slate-200">{finding.title}</span>
+                        <br />
+                        {finding.detail}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {result.recommendations.length > 0 && (
+              <div className="rounded-xl border border-white/[0.08] bg-[#0b1220]/80 p-5">
+                <h3 className="text-sm font-semibold">Recommended next steps</h3>
+                <ol className="mt-3 space-y-2">
+                  {result.recommendations.map((item) => (
+                    <li key={item.id} className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-5 text-slate-400">
+                      <span className="mr-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-200">{item.priority}</span>
+                      <span className="font-medium text-slate-200">{item.title}</span>
+                      <br />
+                      {item.detail}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <div className="rounded-xl border border-white/[0.08] bg-[#0b1220]/80 p-5">
               <h3 className="text-sm font-semibold">Scan limitations</h3>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-xs leading-6 text-slate-400">
@@ -357,7 +435,7 @@ export function ScannerPanel() {
 
         <div className="mt-5 flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 text-xs leading-6 text-slate-500">
           <CircleHelp size={15} className="mt-0.5 shrink-0" />
-          A public TLS probe can only report what it observes from the scan server's network location. It cannot certify internal systems,
+          A public TLS probe can only report what it observes from the scan server&apos;s network location. It cannot certify internal systems,
           stored data, every hostname, or organization-wide compliance.
         </div>
       </div>

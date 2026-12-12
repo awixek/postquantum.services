@@ -2,6 +2,9 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import tls from "node:tls";
 import { assessReadiness, type ReadinessAssessment } from "./readiness";
+import { runTlsProbe, type ProbeObservation } from "./probe-client";
+import { analyzeCertificateChain, type CertificateAnalysis } from "./cert-analysis";
+import { buildRecommendations, type Recommendation } from "./recommendations";
 
 export type ScanErrorCode =
   | "INVALID_DOMAIN"
@@ -57,6 +60,11 @@ export type ScanResult = {
     status: "hybrid_pqc_confirmed" | "classical_key_exchange_observed" | "not_verified";
     explanation: string;
   };
+  /** Observation from the dedicated TLS probe, or null when the probe is not configured or unavailable. */
+  probe: ProbeObservation | null;
+  /** Hygiene and quantum-exposure findings for the probe-observed certificate chain (not scored). */
+  certificateAnalysis: CertificateAnalysis | null;
+  recommendations: Recommendation[];
   readiness: ReadinessAssessment;
   limitations: string[];
 };
@@ -271,6 +279,24 @@ function firstString(value: string | string[] | undefined): string {
   return value ?? "Not provided";
 }
 
+function explainPqc(
+  classification: ReadinessAssessment["classification"],
+  probe: ProbeObservation | null,
+): string {
+  if (!probe) {
+    return "The dedicated TLS probe was not available for this scan, so hybrid post-quantum key exchange is neither confirmed nor ruled out.";
+  }
+  if (classification === "hybrid_pqc_confirmed") {
+    return `The server negotiated ${probe.negotiatedGroup}, a hybrid post-quantum key exchange, with a probe that offered X25519MLKEM768 first. This protects the session key against harvest-now-decrypt-later capture; it does not make the certificate signatures post-quantum.`;
+  }
+  if (classification === "classical_key_exchange_observed") {
+    return probe.hybridOnlyHandshake.succeeded
+      ? `The server negotiated the classical group ${probe.negotiatedGroup} even though a hybrid group was offered first. It does accept X25519MLKEM768 when that is the only option, so hybrid support exists but is not preferred on this endpoint.`
+      : `The server negotiated the classical group ${probe.negotiatedGroup} when offered X25519MLKEM768 first, and did not complete a hybrid-only handshake. No hybrid post-quantum key exchange was observed on this endpoint.`;
+  }
+  return "The probe connected but did not report a key-exchange group, so hybrid post-quantum key exchange is neither confirmed nor ruled out.";
+}
+
 export async function scanPublicDomain(input: unknown): Promise<ScanResult> {
   const host = normalizeHostname(input);
 
@@ -287,6 +313,8 @@ export async function scanPublicDomain(input: unknown): Promise<ScanResult> {
     return await Promise.race([
       (async () => {
         const resolved = await resolvePublicAddresses(host);
+        // The dedicated probe runs in parallel and never rejects; null means unavailable.
+        const probePromise = runTlsProbe(host);
         let tlsObservation: TlsObservation | null = null;
         let lastError: unknown;
 
@@ -305,9 +333,17 @@ export async function scanPublicDomain(input: unknown): Promise<ScanResult> {
           throw new ScanError("TLS_CONNECTION_FAILED", "A secure TLS connection could not be established.", 502);
         }
 
-        // No negotiated group is supplied by the current Node TLS probe.
-        // Do not infer PQC from TLS version, cipher suite or ephemeral-key metadata.
-        const readiness = assessReadiness({ protocol: tlsObservation.protocol });
+        // Node's TLS API cannot expose the negotiated group, so it is only known when the
+        // dedicated probe answered. Never infer PQC from TLS version, cipher or ephemeral-key metadata.
+        const probe = await probePromise;
+        const readiness = assessReadiness({
+          protocol: tlsObservation.protocol,
+          negotiatedGroup: probe?.negotiatedGroup ?? null,
+          hybridOnlyAccepted: probe?.hybridOnlyHandshake.succeeded ?? false,
+          certificateChain: probe?.chain,
+        });
+        const certificateAnalysis = probe ? analyzeCertificateChain(probe.chain, probe.verification) : null;
+        const recommendations = buildRecommendations({ cnames: resolved.cname, probe, certificateAnalysis });
         return {
           domain: host,
           scannedAt: new Date().toISOString(),
@@ -316,15 +352,19 @@ export async function scanPublicDomain(input: unknown): Promise<ScanResult> {
           pqc: {
             hybridKeyExchangeConfirmed: readiness.classification === "hybrid_pqc_confirmed",
             status: readiness.classification,
-            explanation:
-              "The current Node.js TLS probe does not reliably expose the negotiated TLS supported-group identifier. Hybrid PQ key exchange is therefore not confirmed or ruled out.",
+            explanation: explainPqc(readiness.classification, probe),
           },
+          probe,
+          certificateAnalysis,
+          recommendations,
           readiness,
           limitations: [
             "This is one external TLS observation from the scan server's network location.",
             "TLS protocol and cipher do not prove post-quantum key exchange.",
             "The probe does not enumerate every edge location, hostname, internal service, certificate or application dependency.",
-            "The negotiated TLS group and complete certificate-chain signature posture require a dedicated probe.",
+            probe
+              ? "The negotiated group is what the server chose when offered X25519MLKEM768 first; other hostnames, ports and edge locations may behave differently."
+              : "The negotiated TLS group and complete certificate-chain signature posture were not observed because the dedicated probe was unavailable.",
             "A successful connection is not a compliance certification or a complete cryptographic inventory.",
           ],
         } satisfies ScanResult;

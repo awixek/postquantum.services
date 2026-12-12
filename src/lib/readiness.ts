@@ -28,11 +28,23 @@ export type ReadinessAssessment = {
   disclaimer: string;
 };
 
+export type CertificateChainSummary = {
+  subject: string;
+  signatureAlgorithm: string;
+  publicKeyAlgorithm: string;
+  publicKeyDetail?: string;
+  quantumVulnerable: boolean;
+}[];
+
 type AssessmentInput = {
   protocol: string | null;
   // This field must only be populated by a probe that directly observes the
-  // negotiated ServerHello key_share group. Node's standard TLS API cannot.
+  // negotiated key-exchange group. Node's standard TLS API cannot.
   negotiatedGroup?: string | null;
+  // True when the dedicated probe completed a TLS 1.3 handshake offering ONLY a hybrid group.
+  hybridOnlyAccepted?: boolean;
+  // Certificate chain observed by the dedicated probe, if available.
+  certificateChain?: CertificateChainSummary;
 };
 
 const HYBRID_GROUPS = new Set([
@@ -74,6 +86,13 @@ export function assessReadiness(input: AssessmentInput): ReadinessAssessment {
   const classicalObserved = group ? CLASSICAL_GROUPS.has(group) : false;
   const tls13 = input.protocol === "TLSv1.3";
 
+  const chain = input.certificateChain ?? [];
+  const chainAllClassical = chain.length > 0 && chain.every((c) => c.quantumVulnerable);
+  const chainSummary = chain
+    .slice(0, 4)
+    .map((c) => `${c.signatureAlgorithm} signature, ${c.publicKeyDetail ?? c.publicKeyAlgorithm} key`)
+    .join("; ");
+
   const evidence: EvidenceItem[] = [
     {
       id: "hybrid-key-exchange",
@@ -84,8 +103,12 @@ export function assessReadiness(input: AssessmentInput): ReadinessAssessment {
       detail: hybridVerified
         ? `Directly observed negotiated group: ${input.negotiatedGroup}.`
         : group
-          ? `A negotiated group was reported (${input.negotiatedGroup}), but it is not in this assessment's recognized hybrid group list.`
-          : "The current Node.js TLS probe does not expose the negotiated supported-group identifier.",
+          ? `A negotiated group was reported (${input.negotiatedGroup}), but it is not in this assessment's recognized hybrid group list.${
+              input.hybridOnlyAccepted
+                ? " The server did accept a handshake when only X25519MLKEM768 was offered, so it supports hybrid key exchange but preferred a classical group when both were available."
+                : ""
+            }`
+          : "The negotiated supported-group identifier was not observed for this scan.",
     },
     {
       id: "tls-version",
@@ -102,10 +125,15 @@ export function assessReadiness(input: AssessmentInput): ReadinessAssessment {
     {
       id: "certificate-signature",
       label: "Post-quantum certificate signature",
-      status: "unsupported",
+      status: chain.length === 0 ? "unsupported" : chainAllClassical ? "not_observed" : "inconclusive",
       pointsAwarded: 0,
       pointsAvailable: 10,
-      detail: "The current probe does not reliably inspect and validate the full certificate-chain signature algorithm posture for PQC.",
+      detail:
+        chain.length === 0
+          ? "The certificate chain's signature algorithms were not inspected for this scan."
+          : chainAllClassical
+            ? `Observed chain (${chainSummary}) uses classical algorithms that a cryptographically relevant quantum computer could break. This is expected today: post-quantum certificate signatures are not yet used on the public web.`
+            : `Observed chain: ${chainSummary}. Signature posture could not be classified conclusively.`,
     },
     {
       id: "inventory-coverage",
