@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { parseProbeResponse } from "../src/lib/probe-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseProbeResponse, runTlsProbe } from "../src/lib/probe-client";
 import { assessReadiness } from "../src/lib/readiness";
 
 const valid = {
@@ -72,5 +72,47 @@ describe("readiness with probe evidence", () => {
     expect(r.classification).toBe("classical_key_exchange_observed");
     expect(r.evidence.find((e) => e.id === "hybrid-key-exchange")?.pointsAwarded).toBe(0);
     expect(r.evidence.find((e) => e.id === "hybrid-key-exchange")?.detail).toContain("accept");
+  });
+});
+
+describe("runTlsProbe", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("returns null when the probe is not configured", async () => {
+    vi.stubEnv("PQ_PROBE_URL", "");
+    vi.stubEnv("PQ_PROBE_TOKEN", "");
+    expect(await runTlsProbe("example.com")).toBeNull();
+  });
+
+  it("accepts https and plain-http localhost, sends the bearer token, and parses the answer", async () => {
+    for (const base of ["https://probe.example.net", "http://127.0.0.1:8081"]) {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => valid });
+      vi.stubGlobal("fetch", fetchMock);
+      vi.stubEnv("PQ_PROBE_URL", base);
+      vi.stubEnv("PQ_PROBE_TOKEN", "secret-token-secret-token-1234");
+      const result = await runTlsProbe("example.com");
+      expect(result?.negotiatedGroup).toBe("X25519MLKEM768");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toBe(new URL("/probe", base).toString());
+      expect(init.headers.Authorization).toBe("Bearer secret-token-secret-token-1234");
+    }
+  });
+
+  it("refuses plain http to a non-local host and never throws on failures", async () => {
+    vi.stubEnv("PQ_PROBE_URL", "http://probe.example.net");
+    vi.stubEnv("PQ_PROBE_TOKEN", "secret-token-secret-token-1234");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await runTlsProbe("example.com")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubEnv("PQ_PROBE_URL", "https://probe.example.net");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
+    expect(await runTlsProbe("example.com")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
+    expect(await runTlsProbe("example.com")).toBeNull();
   });
 });
