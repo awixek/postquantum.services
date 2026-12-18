@@ -26,8 +26,6 @@ const csp = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
-  // Self-contained server output so the app can run in a small Docker container (Render).
-  output: "standalone",
   poweredByHeader: false,
   async headers() {
     return [

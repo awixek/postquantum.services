@@ -7,19 +7,20 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-// TODO(owner): review this policy with qualified counsel before collecting real leads.
-// Fill in the controller identity, a contact address and retention periods below.
-const LAST_UPDATED = "2026-12-04";
+// TODO(owner): review this policy with qualified counsel before relying on it.
+const LAST_UPDATED = "2026-12-18";
 
 const sections: { title: string; body: React.ReactNode }[] = [
   {
     title: "Who is responsible",
     body: (
       <p>
-        postquantum.services is operated by its site owner (the &quot;controller&quot;).
-        To ask a privacy question or make a request, use the{" "}
+        postquantum.services is operated by Abhishek Kumar (the &quot;controller&quot;).
+        To ask a privacy question or make a request, email{" "}
+        <a href="mailto:awixek2@gmail.com" className="text-emerald-300 hover:text-emerald-200">awixek2@gmail.com</a>{" "}
+        or use the{" "}
         <Link href="/consultation" className="text-emerald-300 hover:text-emerald-200">consultation form</Link>{" "}
-        and mention &quot;privacy request&quot; in the message. {/* TODO(owner): add legal entity name and a privacy contact email. */}
+        and mention &quot;privacy request&quot; in the message.
       </p>
     ),
   },
@@ -94,8 +95,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
     title: "Retention",
     body: (
       <p>
-        We keep consultation requests for as long as needed to respond and follow up, and then delete
-        them. You can ask us to delete your request at any time. {/* TODO(owner): state a concrete retention period. */}
+        We keep consultation requests for up to 12 months after our last communication with you, and
+        then delete them. You can ask us to delete your request at any time by emailing the address above.
       </p>
     ),
   },

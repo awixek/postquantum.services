@@ -1,8 +1,8 @@
 name: keepalive
 
-# Pings the site so Render's free plan does not put it to sleep (it sleeps after ~15 min idle).
-# Set the repository variable KEEPALIVE_URL (Settings > Secrets and variables > Actions > Variables)
-# to the site's Render URL, for example https://postquantum-services.onrender.com
+# Pings the TLS probe (hosted on Render's free plan) so it does not fall asleep (it sleeps after ~15 min idle).
+# Set the repository variable PROBE_URL (Settings > Secrets and variables > Actions > Variables)
+# to the probe's URL, for example https://pqprobe.onrender.com
 # GitHub's scheduler is best-effort, so also consider a free external monitor (for example UptimeRobot).
 on:
   schedule:
@@ -16,11 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Ping health endpoint
+      - name: Ping probe health endpoint
         env:
-          KEEPALIVE_URL: ${{ vars.KEEPALIVE_URL }}
           PROBE_URL: ${{ vars.PROBE_URL }}
         run: |
-          url="${KEEPALIVE_URL:-$PROBE_URL}"
-          if [ -z "$url" ]; then echo "KEEPALIVE_URL variable is not set"; exit 1; fi
-          curl -fsS --retry 4 --retry-delay 10 --max-time 60 "$url/api/health"
+          if [ -z "$PROBE_URL" ]; then echo "PROBE_URL variable is not set"; exit 1; fi
+          curl -fsS --retry 4 --retry-delay 10 --max-time 60 "$PROBE_URL/healthz"
